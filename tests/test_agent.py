@@ -65,6 +65,7 @@ def test_agent_recovers_from_error(path):
                     Message(content="500 orders", tool_calls=None)])
     out = agent.run_agent(fake_client(replies), "m", path, "How many orders?")
     assert out["answer"] == "500 orders"
+    assert set(out["seconds"]) == {"model", "database"}
     assert "error" in out["steps"][0]["result"]
     assert out["steps"][1]["result"]["rows"] == [[500]]
 

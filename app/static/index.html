@@ -91,9 +91,11 @@ async function api(url, options) {
   return body;
 }
 
-function answerText(answer) {
+function answerText(answer, hasTable) {
   const p = el("p", "text");
-  answer.replace(/^(\s*)[*-]\s+/gm, "$1• ").split(/(\*\*[^*\n]+\*\*)/).forEach(part =>
+  // Fallback if the model still sends headings, or a table that repeats the one below
+  if (hasTable) answer = answer.replace(/^[ \t]*\|.*\|[ \t]*(\r?\n|$)/gm, "");
+  answer.trim().replace(/^#{1,6}\s+/gm, "").replace(/^(\s*)[*-]\s+/gm, "$1• ").split(/(\*\*[^*\n]+\*\*)/).forEach(part =>
     p.append(/^\*\*[^*\n]+\*\*$/.test(part) ? el("strong", "", part.slice(2, -2)) : part));
   return p;
 }
@@ -132,8 +134,8 @@ function chart(result) {
 }
 
 function show(card, data) {
-  card.replaceChildren(answerText(data.answer));
   const good = data.steps.filter(s => !s.result.error);
+  card.replaceChildren(answerText(data.answer, good.length > 0));
   if (good.length) {
     const last = good[good.length - 1].result;
     const bars = chart(last);
@@ -141,6 +143,8 @@ function show(card, data) {
     card.append(table(last));
     if (last.truncated) card.append(el("p", "hint", "Only the first " + last.rows.length + " rows are shown."));
   }
+  if (data.seconds) card.append(el("p", "hint", "Model " + data.seconds.model.toFixed(1) + " s, database " +
+    (data.seconds.database < 0.1 ? "under 0.1" : data.seconds.database.toFixed(1)) + " s"));
   if (!data.steps.length) { card.append(el("p", "hint", "No query was run for this answer.")); return; }
   const details = el("details");
   details.append(el("summary", "", "SQL used (" + data.steps.length + (data.steps.length === 1 ? " query)" : " queries)")));
