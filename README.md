@@ -6,7 +6,7 @@ The response includes every query, so you can check the answer.
 ## Run
     cp .env.example .env      # add your key and a model with tool calling
     docker compose up --build
-Open http://localhost:8000/docs and try: "Which city had the highest revenue?"
+Open http://localhost:8000 (API docs at /docs) and try: "Which city had the highest revenue?"
 
 ## Test (no API key needed)
     pip install -r requirements-dev.txt

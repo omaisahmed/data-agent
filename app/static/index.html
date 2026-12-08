@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Analyst Agent</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Source+Code+Pro&display=swap">
+<style>
+:root{--desk:#e8edf3;--paper:#fff;--ink:#14243d;--muted:#5a6a82;--line:#cfd8e4;--blue:#2447c4;--mark:#ffe76a;--bad:#a4262c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 "Source Sans 3",system-ui,sans-serif}
+.app{display:grid;grid-template-columns:280px minmax(0,1fr);height:100vh;height:100dvh}
+aside{padding:24px 20px;border-right:1px solid var(--line);overflow:auto}
+h1{font:600 1.35rem/1.25 "Source Serif 4",Georgia,serif;margin:0 0 8px}
+h2{font-size:1rem;margin:24px 0 4px}
+.hint{color:var(--muted);font-size:.92rem}
+details{border-bottom:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;font-weight:600}
+aside ul{margin:6px 0 0;padding-left:20px;color:var(--muted)}
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
+.column{padding-inline:max(16px,calc((100% - 820px)/2))}
+#thread{flex:1;overflow:auto;padding-block:28px}
+.empty{margin-top:12vh;max-width:540px}.empty h2{font:600 1.9rem/1.2 "Source Serif 4",Georgia,serif;margin:0 0 10px}
+.q{margin:0 0 10px auto;width:fit-content;max-width:85%;background:var(--ink);color:#fff;padding:9px 14px;border-radius:14px 14px 2px 14px;overflow-wrap:anywhere}
+.a{background:var(--paper);border-radius:4px;padding:20px 22px;margin-bottom:28px;box-shadow:0 1px 3px #14243d22;overflow-wrap:anywhere}
+.text{font:1.08rem/1.65 "Source Serif 4",Georgia,serif;white-space:pre-wrap;margin:0}
+.a details{margin-top:14px;border-top:1px solid var(--line);border-bottom:0}
+pre{background:var(--ink);color:#eef3ff;padding:12px 14px;border-radius:6px;white-space:pre-wrap;font:.86rem/1.55 "Source Code Pro",monospace}
+.scroll{overflow:auto;max-height:320px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.95rem}
+th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line);overflow-wrap:normal}
+th{position:sticky;top:0;background:var(--paper)}
+.num{text-align:right}
+figure{margin:16px 0 0}figcaption{font-weight:600;margin-bottom:6px}
+.bar{display:grid;grid-template-columns:minmax(70px,28%) 1fr auto;gap:10px;align-items:center;margin:5px 0;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:16px;background:var(--blue);border-radius:2px}
+.error{color:var(--bad)}
+.bottom{border-top:1px solid var(--line);padding-block:12px 18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:5px 12px}
+button:disabled{opacity:.5;cursor:default}
+form{display:flex;gap:8px}
+#question{flex:1;min-width:0;font:inherit;padding:11px 14px;border:1px solid #9aabc2;border-radius:8px}
+#send{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700;padding:0 22px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:720px){.app{display:flex;flex-direction:column;height:auto;min-height:100dvh}aside{border-right:0;border-bottom:1px solid var(--line)}main{flex:1;min-height:75dvh}.empty{margin-top:0}.bottom{position:sticky;bottom:0;background:var(--desk)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Data Analyst Agent</h1>
+    <p class="hint">A sample shop database with randomly generated orders. It can be read, never changed.</p>
+    <h2>What's in the database</h2>
+    <div id="schema" class="hint">Loading…</div>
+  </aside>
+  <main>
+    <div id="thread" class="column" aria-live="polite">
+      <div class="empty" id="empty">
+        <h2>Ask your shop data a question</h2>
+        <p>The agent writes SQL, runs it and explains the result. You can check every query it used. Questions are answered one at a time, without memory of earlier ones.</p>
+      </div>
+    </div>
+    <div class="bottom column">
+      <div class="chips">
+        <button type="button">Which city had the highest revenue?</button>
+        <button type="button">What are the top 3 products by units sold?</button>
+        <button type="button">Show revenue by month</button>
+        <button type="button">Compare revenue by category</button>
+      </div>
+      <form id="form">
+        <input id="question" aria-label="Your question" placeholder="Ask about orders, products or cities" minlength="3" maxlength="1000" required autocomplete="off">
+        <button id="send">Ask</button>
+      </form>
+    </div>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+// textContent only: model output and database values are never treated as HTML
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const format = v => v === null ? "—" : typeof v === "number" ? v.toLocaleString("en-US", {maximumFractionDigits: 2}) : String(v);
+const isNumber = v => typeof v === "number";
+
+async function api(url, options) {
+  let response;
+  try { response = await fetch(url, options); } catch { throw new Error("Can't reach the server. Is it still running?"); }
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body === null)
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Request failed. Check the server logs.");
+  return body;
+}
+
+function answerText(answer) {
+  const p = el("p", "text");
+  answer.replace(/^(\s*)[*-]\s+/gm, "$1• ").split(/(\*\*[^*\n]+\*\*)/).forEach(part =>
+    p.append(/^\*\*[^*\n]+\*\*$/.test(part) ? el("strong", "", part.slice(2, -2)) : part));
+  return p;
+}
+
+function table(result) {
+  const wrap = el("div", "scroll"), t = el("table"), head = el("tr");
+  const numeric = result.columns.map((_, i) => result.rows.every(r => r[i] === null || isNumber(r[i])));
+  result.columns.forEach((c, i) => head.append(el("th", numeric[i] ? "num" : "", c)));
+  t.append(head);
+  result.rows.forEach(row => {
+    const tr = el("tr");
+    row.forEach((v, i) => tr.append(el("td", numeric[i] ? "num" : "", format(v))));
+    t.append(tr);
+  });
+  wrap.append(t);
+  return wrap;
+}
+
+// Chart only the unambiguous case: a text label and a non-negative number, 2 to 12 complete rows
+function chart(result) {
+  const {columns, rows, truncated} = result;
+  if (truncated || columns.length !== 2 || rows.length < 2 || rows.length > 12) return null;
+  if (!rows.every(r => typeof r[0] === "string" && isNumber(r[1]) && r[1] >= 0)) return null;
+  const max = Math.max(...rows.map(r => r[1]));
+  if (!max) return null;
+  const figure = el("figure");
+  figure.append(el("figcaption", "", columns[1] + " by " + columns[0]));
+  rows.forEach(([label, value]) => {
+    const row = el("div", "bar"), track = el("span"), fill = el("i");
+    fill.style.width = (value / max * 100) + "%";
+    track.append(fill);
+    row.append(el("span", "", label), track, el("span", "", format(value)));
+    figure.append(row);
+  });
+  return figure;
+}
+
+function show(card, data) {
+  card.replaceChildren(answerText(data.answer));
+  const good = data.steps.filter(s => !s.result.error);
+  if (good.length) {
+    const last = good[good.length - 1].result;
+    const bars = chart(last);
+    if (bars) card.append(bars);
+    card.append(table(last));
+    if (last.truncated) card.append(el("p", "hint", "Only the first " + last.rows.length + " rows are shown."));
+  }
+  if (!data.steps.length) { card.append(el("p", "hint", "No query was run for this answer.")); return; }
+  const details = el("details");
+  details.append(el("summary", "", "SQL used (" + data.steps.length + (data.steps.length === 1 ? " query)" : " queries)")));
+  data.steps.forEach(step => {
+    let sql = step.arguments;
+    try { sql = JSON.parse(step.arguments).query ?? sql; } catch {}
+    details.append(el("pre", "", sql));
+    if (step.result.error) details.append(el("p", "error", "This query failed: " + step.result.error));
+  });
+  card.append(details);
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (question.length < 3 || $("send").disabled) return;
+  const buttons = document.querySelectorAll("button");
+  buttons.forEach(b => b.disabled = true);
+  $("empty").hidden = true;
+  const card = el("div", "a", "Writing and running the query…"), asked = el("p", "q", question);
+  $("thread").append(asked, card);
+  card.scrollIntoView({block: "end"});
+  try {
+    show(card, await api("/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question})}));
+    $("question").value = "";
+  } catch (e) { card.replaceChildren(el("p", "error", e.message)); }
+  buttons.forEach(b => b.disabled = false);
+  asked.scrollIntoView({block: "start"});
+};
+
+document.querySelectorAll(".chips button").forEach(b => b.onclick = () => { $("question").value = b.textContent; $("form").requestSubmit(); });
+
+api("/schema").then(tables => $("schema").replaceChildren(...tables.map(t => {
+  const d = el("details"), list = el("ul");
+  d.open = true;
+  d.append(el("summary", "", t.name + " (" + format(t.rows) + " rows)"));
+  t.columns.forEach(c => list.append(el("li", "", c)));
+  d.append(list);
+  return d;
+}))).catch(e => { $("schema").textContent = e.message; $("schema").className = "error"; });
+</script>
+</body>
+</html>

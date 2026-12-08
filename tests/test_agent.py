@@ -73,3 +73,14 @@ def test_agent_stops_at_step_limit(path):
     replies = iter([tool_message("SELECT 1")] * 10)
     out = agent.run_agent(fake_client(replies), "m", path, "loop")
     assert len(out["steps"]) == agent.MAX_STEPS
+
+
+def test_web_page_and_schema(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "web.db"))
+    client = TestClient(main.app)
+    assert "Data Analyst Agent" in client.get("/").text
+    tables = client.get("/schema").json()
+    assert [(t["name"], t["rows"]) for t in tables] == [("orders", 500), ("products", 5)]
+    assert not list(tmp_path.glob("*.tmp"))
