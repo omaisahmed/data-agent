@@ -159,14 +159,18 @@ $("form").onsubmit = async event => {
   if (question.length < 3 || $("send").disabled) return;
   const buttons = document.querySelectorAll("button");
   buttons.forEach(b => b.disabled = true);
+  $("question").value = "";
   $("empty").hidden = true;
   const card = el("div", "a", "Writing and running the query…"), asked = el("p", "q", question);
   $("thread").append(asked, card);
   card.scrollIntoView({block: "end"});
   try {
     show(card, await api("/ask", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question})}));
-    $("question").value = "";
-  } catch (e) { card.replaceChildren(el("p", "error", e.message)); }
+  } catch (e) {
+    card.replaceChildren(el("p", "error", e.message));
+    // Give the question back for a retry, unless something new has been typed
+    if (!$("question").value) $("question").value = question;
+  }
   buttons.forEach(b => b.disabled = false);
   asked.scrollIntoView({block: "start"});
 };
